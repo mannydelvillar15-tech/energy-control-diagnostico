@@ -505,15 +505,34 @@ st.markdown("""
         color: #0b2239 !important;
     }
 
-    /* Radio horizontal estilo selector segmentado */
+    /* Radio horizontal estilo selector segmentado (siempre en una sola línea) */
     div[role="radiogroup"][aria-orientation="horizontal"] {
         background: #ffffff;
         border: 1px solid #e2e8f0;
         border-radius: 10px;
-        padding: 5px 10px;
-        gap: 10px;
-        width: fit-content;
-        max-width: 100%;
+        padding: 6px 12px !important;
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 14px !important;
+        width: fit-content !important;
+        max-width: 100% !important;
+        overflow-x: auto !important;
+        scrollbar-width: thin;
+    }
+    div[role="radiogroup"][aria-orientation="horizontal"] > label {
+        margin-right: 0 !important;
+        margin-bottom: 0 !important;
+        padding: 2px 4px !important;
+        flex-shrink: 0 !important;
+        white-space: nowrap !important;
+        align-items: center !important;
+    }
+    div[role="radiogroup"][aria-orientation="horizontal"] > label p {
+        font-size: 0.86rem !important;
+        font-weight: 600 !important;
+        white-space: nowrap !important;
+        margin: 0 !important;
     }
 
     /* Tarjetas KPI nativas */
@@ -2293,8 +2312,8 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                 [
                     "📊 Comparativa Global",
                     "🌊 Ondas y Espectros",
-                    "📈 Tendencia 7 Días (kVA y FP)",
-                    "📋 Tabla Maestra Antes vs. Después",
+                    "📈 Tendencia 7 Días (kVA / FP)",
+                    "📋 Tabla Antes vs. Después",
                 ],
                 horizontal=True,
                 label_visibility="collapsed",
