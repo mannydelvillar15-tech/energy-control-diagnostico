@@ -290,51 +290,92 @@ def grafica_ondas_fourier(ondas: dict, titulo_instante: str = ""):
 
 
 def grafica_espectro_armonicos(df_espectro: pd.DataFrame, tipo: str = "corriente"):
-    """Espectro de armónicos H3–H25 con barras redondeadas, valores visibles y límite IEEE 519 escalonado."""
+    """
+    Espectro armónico H2–H25 (incluyendo pares de asimetría H2, H4, H6) frente a límites IEEE 519-2022.
+    En corriente muestra % de I_L (base oficial Tabla 2 IEEE 519-2022) con % I₁ en tooltip.
+    En tensión incluye límite oficial IEEE 519-2022 y línea preventiva para equipos sensibles.
+    """
     if tipo == "corriente":
-        col_val = "I_P95_Total (%)"
+        col_val = "I_P95_TDD (%)" if "I_P95_TDD (%)" in df_espectro.columns else "I_P95_Total (%)"
         col_lim = "Limite_IEEE519_I (%)"
-        titulo = "Espectro Armónico de Corriente (P95) vs. IEEE 519"
-        y_lbl = "% de la Fundamental (I₁)"
+        titulo = "Espectro Armónico de Corriente (P95 en % I_L) vs. IEEE 519-2022"
+        y_lbl = "% de Demanda Máx. (I_L — TDD)"
     else:
         col_val = "V_P95_Total (%)"
         col_lim = "Limite_IEEE519_V (%)"
-        titulo = "Espectro Armónico de Tensión (P95) vs. IEEE 519"
+        titulo = "Espectro Armónico de Tensión (P95) vs. IEEE 519-2022"
         y_lbl = "% de la Fundamental (V₁)"
 
     vals = df_espectro[col_val].tolist()
     lims = df_espectro[col_lim].tolist()
-    cols = ["#ef4444" if v > l else ("#f59e0b" if v > l * 0.75 else "#0284c7") for v, l in zip(vals, lims)]
+    estados = df_espectro["Estado_I" if tipo == "corriente" else "Estado_V"].tolist() if ("Estado_I" in df_espectro.columns) else [""] * len(vals)
+    es_pares = df_espectro["Es_Par"].tolist() if "Es_Par" in df_espectro.columns else [False] * len(vals)
+
+    cols = []
+    for v, l, est, ep in zip(vals, lims, estados, es_pares):
+        if v > l or "Crítico" in str(est):
+            cols.append("#ef4444")
+        elif ep and "Asimetría" in str(est):
+            cols.append("#9333ea")
+        elif v > l * 0.75 or "Alerta" in str(est):
+            cols.append("#f59e0b")
+        elif ep:
+            cols.append("#6366f1")
+        else:
+            cols.append("#0284c7")
+
     max_y = max([5.0] + vals + lims)
+    if tipo == "corriente" and "I_P95_Total (%)" in df_espectro.columns:
+        hover_txt = [
+            f"<b>{r['Orden']}</b> ({r['Secuencia']})<br>P95 (% I_L): <b>{r[col_val]:.2f}%</b><br>"
+            f"P95 (% I₁): {r['I_P95_Total (%)']:.2f}%<br>Límite IEEE 519: {r[col_lim]:.1f}%<br>Estado: {r['Estado_I']}"
+            for _, r in df_espectro.iterrows()
+        ]
+    else:
+        hover_txt = [
+            f"<b>{r['Orden']}</b><br>Medido P95: <b>{r[col_val]:.2f}%</b><br>Límite IEEE 519: {r[col_lim]:.1f}%<br>Estado: {r['Estado_V']}"
+            for _, r in df_espectro.iterrows()
+        ]
 
     fig = go.Figure()
     fig.add_trace(go.Bar(
-        name="Medido P95 (%)",
+        name="Medido P95 (% I_L)" if tipo == "corriente" else "Medido P95 (% V₁)",
         x=df_espectro["Orden"], y=vals,
         marker=dict(color=cols, line=dict(color="rgba(11,34,57,0.22)", width=0.8)),
         text=[f"<b>{v:.1f}%</b>" for v in vals],
         textposition="outside", cliponaxis=False,
-        textfont=dict(size=10, color="#0b2239"),
-        hovertemplate="<b>%{x}</b><br>Medido P95: %{y:.2f}%<extra></extra>",
+        textfont=dict(size=9.5, color="#0b2239"),
+        hovertext=hover_txt,
+        hoverinfo="text",
     ))
     fig.add_trace(go.Scatter(
-        name="Límite Máx. IEEE 519",
+        name="Límite Oficial IEEE 519-2022",
         x=df_espectro["Orden"], y=lims,
         mode="lines",
         line=dict(color="#0b2239", width=2.2, dash="dash", shape="hvh"),
-        hovertemplate="<b>%{x}</b><br>Límite IEEE 519: %{y:.1f}%<extra></extra>",
+        hovertemplate="<b>%{x}</b><br>Límite IEEE 519-2022: %{y:.1f}%<extra></extra>",
     ))
+    if tipo != "corriente" and "Alerta_V_Sensible (%)" in df_espectro.columns:
+        warns = df_espectro["Alerta_V_Sensible (%)"].tolist()
+        if warns and warns[0] < lims[0]:
+            fig.add_trace(go.Scatter(
+                name=f"Alerta Preventiva ({warns[0]:.0f}%)",
+                x=df_espectro["Orden"], y=warns,
+                mode="lines",
+                line=dict(color="#f59e0b", width=1.6, dash="dot", shape="hvh"),
+                hovertemplate="<b>%{x}</b><br>Alerta preventiva: %{y:.1f}%<extra></extra>",
+            ))
     fig.update_layout(
-        title=dict(text=f"<b>{titulo}</b>", x=0.0, y=0.97, font=dict(size=14, color="#0b2239")),
-        barcornerradius=7,
-        bargap=0.28,
+        title=dict(text=f"<b>{titulo}</b>", x=0.0, y=0.97, font=dict(size=13.5, color="#0b2239")),
+        barcornerradius=6,
+        bargap=0.26,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="#f8fafc",
-        height=370,
-        margin=dict(l=48, r=20, t=68, b=54),
+        height=375,
+        margin=dict(l=48, r=20, t=68, b=58),
         yaxis=dict(title=y_lbl, range=[0, max_y * 1.30], gridcolor="#e2e8f0", zerolinecolor="#cbd5e1"),
-        xaxis=dict(title="Orden Armónico", showgrid=False, showline=True, linecolor="#cbd5e1"),
-        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5, font=dict(size=11)),
+        xaxis=dict(title="Orden Armónico (Pares H2, H4, H6 incluidos)", showgrid=False, showline=True, linecolor="#cbd5e1"),
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5, font=dict(size=10.5)),
     )
     return fig
 
@@ -665,7 +706,7 @@ def grafica_mapa_calor_7x24(piv_df: pd.DataFrame, titulo: str, unidad: str = "kW
 
 def grafica_desglose_ahorros_financieros(fin_res: dict):
     """Gráfica de barras redondeadas con el desglose de ahorros anuales recuperables por medida."""
-    m = fin_res["moneda"]
+    m = f"{fin_res['moneda']} " if len(str(fin_res["moneda"])) > 1 else fin_res["moneda"]
     cats = [
         "Penalización<br>Reactiva (FP)",
         "Pérdidas I²R<br>(Armónicos + FP)",
@@ -705,7 +746,7 @@ def grafica_desglose_ahorros_financieros(fin_res: dict):
 
 def grafica_flujo_caja_financiero(fin_res: dict):
     """Flujo de caja neto por año y curva acumulada mostrando el punto exacto de Payback."""
-    m = fin_res["moneda"]
+    m = f"{fin_res['moneda']} " if len(str(fin_res["moneda"])) > 1 else fin_res["moneda"]
     df_f = fin_res["df_flujo"]
     bar_cols = ["#ef4444" if v < 0 else "#10b981" for v in df_f["Flujo Neto"]]
 
@@ -928,10 +969,10 @@ def grafica_espectro_antes_despues(
 ):
     """Compara espectro armónico H3–H25 Antes vs. Simulado (y opcional Real Post) contra el límite IEEE 519."""
     if tipo == "corriente":
-        col_val = "I_P95_Total (%)"
+        col_val = "I_P95_TDD (%)" if "I_P95_TDD (%)" in df_esp_antes.columns else "I_P95_Total (%)"
         col_lim = "Limite_IEEE519_I (%)"
-        titulo = "Espectro Armónico de Corriente (P95): Antes vs. Después"
-        y_lbl = "% de la Fundamental (I₁)"
+        titulo = "Espectro Armónico de Corriente (% I_L): Antes vs. Después"
+        y_lbl = "% de Demanda Máx. (I_L — TDD)"
     else:
         col_val = "V_P95_Total (%)"
         col_lim = "Limite_IEEE519_V (%)"
@@ -1041,5 +1082,176 @@ def grafica_potencia_fp_antes_despues(df_antes: pd.DataFrame, df_sim: pd.DataFra
         margin=dict(l=54, r=24, t=44, b=72),
         legend=dict(orientation="h", yanchor="top", y=-0.14, xanchor="center", x=0.5, font=dict(size=11)),
         hovermode="x unified",
+    )
+    return fig
+
+
+def grafica_resonancia_escalones(analisis_res: dict, freq_nom: float = 60.0):
+    """
+    Visualiza el orden de resonancia paralela (h_r) de cada escalón del banco de capacitores estándar
+    frente a las bandas peligrosas de armónicos activos (H3, H5, H7, H11, H13) y el punto seguro Detuned.
+    """
+    df_esc = analisis_res["df_escalones"]
+    h_activos = analisis_res.get("h_activos", [5, 7, 11, 13])
+    h_det = float(analisis_res.get("h_detuned_sug", 3.78))
+    p_det = float(analisis_res.get("p_detuned_sug", 7.0))
+    f_det = float(analisis_res.get("f_detuned_sug", round(freq_nom * h_det, 0)))
+
+    hrs = df_esc["Orden Resonancia (h_r)"].tolist()
+    labels = df_esc["Escalón"].tolist()
+    qcs = df_esc["Q_c Conectada (kVAR)"].tolist()
+    ests = df_esc["Estado"].tolist()
+    frs = df_esc["Frecuencia f_r (Hz)"].tolist()
+
+    cols = ["#ef4444" if "Crítico" in e else ("#f59e0b" if "Precaución" in e else "#10b981") for e in ests]
+    max_x = max([15.0] + hrs) * 1.12
+
+    fig = go.Figure()
+
+    for h_ord in h_activos:
+        fig.add_vrect(
+            x0=h_ord - 0.50, x1=h_ord + 0.50,
+            fillcolor="rgba(239, 68, 68, 0.14)",
+            line=dict(color="rgba(220, 38, 38, 0.45)", width=1, dash="dot"),
+            annotation_text=f"<b>H{h_ord}</b>",
+            annotation_position="top",
+            annotation_font=dict(size=10.5, color="#991b1b"),
+            layer="below",
+        )
+
+    fig.add_vline(
+        x=h_det,
+        line=dict(color="#059669", width=2.4, dash="dash"),
+        annotation_text=f"<b>Detuned p={p_det:.0f}% ({f_det:.0f} Hz)</b>",
+        annotation_position="bottom right",
+        annotation_font=dict(size=10, color="#047857"),
+    )
+
+    fig.add_trace(go.Scatter(
+        x=hrs,
+        y=labels,
+        mode="markers+text",
+        name="Orden h_r (Banco Estándar)",
+        marker=dict(size=16, color=cols, symbol="diamond", line=dict(color="#0b2239", width=1.6)),
+        text=[f"<b>h_r={hr:.2f}</b> ({qc:.0f} kVAR)" for hr, qc in zip(hrs, qcs)],
+        textposition="top center",
+        textfont=dict(size=10, color="#0b2239"),
+        hovertemplate=(
+            "<b>%{y}</b><br>Orden Resonancia h_r: <b>%{x:.2f}</b><br>"
+            "Frecuencia f_r: %{customdata[0]:.1f} Hz<br>"
+            "Q_c conectada: %{customdata[1]:.0f} kVAR<br>"
+            "Estado: %{customdata[2]}<extra></extra>"
+        ),
+        customdata=list(zip(frs, qcs, ests)),
+    ))
+
+    fig.update_layout(
+        title=dict(
+            text=f"<b>Mapa de Resonancia Paralela (h_r = √(S_cc / Q_c))</b> — S_cc≈{analisis_res['scc_kva']:,.0f} kVA",
+            x=0.0, y=0.97, font=dict(size=13.5, color="#0b2239"),
+        ),
+        xaxis=dict(title="Orden Armónico (h)", range=[1.5, max_x], gridcolor="#e2e8f0", dtick=1),
+        yaxis=dict(title="Escalón del Banco", showgrid=True, gridcolor="#f1f5f9"),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="#f8fafc",
+        height=340,
+        margin=dict(l=110, r=24, t=64, b=52),
+        showlegend=False,
+    )
+    return fig
+
+
+def grafica_comparativa_mitigacion_hibrida(comp_hib: dict):
+    """
+    Gráfica comparativa de 2 paneles para los 3 escenarios de mitigación (A: Solo AHF, B: Híbrido, C: Pasivo):
+      - Izquierda: Inversión (CAPEX) vs. Valor Actual Neto (VAN)
+      - Derecha: Payback (meses) y TDD Residual (%) vs. cumplimiento IEEE 519-2022
+    """
+    m_raw = comp_hib["moneda"]
+    m = f"{m_raw} " if len(str(m_raw)) > 1 else m_raw
+    escs = comp_hib["escenarios"]
+    nombres = [e["Escenario"].replace(" (Recomendado)", "<br>(Recomendado)") for e in escs]
+    capex = [e["CAPEX Total"] for e in escs]
+    vans = [e["VAN"] for e in escs]
+    pbs = [e["Payback (meses)"] or 0.0 for e in escs]
+    tdds = [e["TDD Residual (%)"] for e in escs]
+    cumplen = [e["cumple_bool"] for e in escs]
+
+    def _fmt_m(v: float) -> str:
+        if abs(v) >= 1_000_000:
+            return f"{m}{v/1_000_000:.2f}M"
+        return f"{m}{v:,.0f}"
+
+    fig = make_subplots(
+        rows=1, cols=2,
+        horizontal_spacing=0.12,
+        subplot_titles=(
+            f"<b>Inversión (CAPEX) vs. VAN ({m_raw})</b>",
+            "<b>Payback (meses) y TDD Residual (%)</b>",
+        ),
+        specs=[[{"secondary_y": False}, {"secondary_y": True}]],
+    )
+
+    fig.add_trace(go.Bar(
+        name=f"CAPEX Total ({m_raw})",
+        x=nombres, y=capex,
+        marker=dict(color="#0b2239", line=dict(color="#1e293b", width=0.8)),
+        text=[f"<b>{_fmt_m(v)}</b>" for v in capex],
+        textposition="outside", cliponaxis=False,
+        textfont=dict(size=9.5, color="#0b2239"),
+    ), row=1, col=1)
+
+    fig.add_trace(go.Bar(
+        name=f"VAN Proyectado ({m_raw})",
+        x=nombres, y=vans,
+        marker=dict(color="#10b981", line=dict(color="#047857", width=0.8)),
+        text=[f"<b>{_fmt_m(v)}</b>" for v in vans],
+        textposition="outside", cliponaxis=False,
+        textfont=dict(size=9.5, color="#047857"),
+    ), row=1, col=1)
+
+    pb_cols = ["#0284c7", "#059669", "#f59e0b"]
+    fig.add_trace(go.Bar(
+        name="Payback (meses)",
+        x=nombres, y=pbs,
+        marker=dict(color=pb_cols, line=dict(color="rgba(11,34,57,0.25)", width=0.8)),
+        text=[f"<b>{v:.1f} m</b>" for v in pbs],
+        textposition="outside", cliponaxis=False,
+        textfont=dict(size=10, color="#0b2239"),
+    ), row=1, col=2, secondary_y=False)
+
+    tdd_cols = ["#10b981" if ok else "#ef4444" for ok in cumplen]
+    fig.add_trace(go.Scatter(
+        name="TDD Residual (%)",
+        x=nombres, y=tdds,
+        mode="lines+markers+text",
+        line=dict(color="#ef4444", width=2.4, dash="dot"),
+        marker=dict(size=12, color=tdd_cols, line=dict(color="#0b2239", width=1.4)),
+        text=[f"<b>{v:.1f}%</b>" for v in tdds],
+        textposition="top center",
+        textfont=dict(size=10.5, color="#991b1b"),
+    ), row=1, col=2, secondary_y=True)
+
+    max_l = max([1000.0] + capex + vans)
+    max_pb = max([12.0] + pbs)
+    max_tdd = max([12.0] + tdds)
+
+    fig.update_yaxes(title_text=f"Monto ({m_raw})", range=[0, max_l * 1.28], gridcolor="#e2e8f0", row=1, col=1)
+    fig.update_yaxes(title_text="Payback (meses)", range=[0, max_pb * 1.32], gridcolor="#e2e8f0", row=1, col=2, secondary_y=False)
+    fig.update_yaxes(title_text="TDD Residual (%)", range=[0, max_tdd * 1.35], showgrid=False, row=1, col=2, secondary_y=True)
+    fig.update_annotations(font=dict(size=12.5, color="#0b2239"))
+    fig.update_layout(
+        title=dict(
+            text="<b>Comparativa Económica y Normativa: Solo AHF vs. Estrategia Híbrida vs. Pasivo</b>",
+            x=0.5, xanchor="center", font=dict(size=14, color="#0b2239"),
+        ),
+        barmode="group",
+        bargap=0.25,
+        barcornerradius=6,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="#f8fafc",
+        height=375,
+        margin=dict(l=58, r=52, t=72, b=72),
+        legend=dict(orientation="h", yanchor="top", y=-0.20, xanchor="center", x=0.5, font=dict(size=10.5)),
     )
     return fig

@@ -94,6 +94,9 @@ def _limpiar_datos_pq(incluir_post: bool = True, limpiar_uploader: bool = True) 
         "sim_force_reset_rec",
         "fin_init_sig",
         "fin_sync_from_sim",
+        "fin_apply_escenario",
+        "sim_apply_escenario",
+        "fin_force_preset",
     ):
         st.session_state.pop(_k, None)
     if limpiar_uploader:
@@ -1572,34 +1575,54 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                 )
 
                 pq_p1, pq_p2, pq_p3, pq_p4, pq_p5 = st.columns([0.9, 0.85, 1.55, 1.0, 0.9])
-                pq_v_nom_v = pq_p1.selectbox("Tensión Nom. (V)", [480.0, 400.0, 440.0, 220.0, 208.0], index=0, key="pq_v_nom")
+                pq_v_nom_v = pq_p1.selectbox("Tensión Nom. (V)", [480.0, 400.0, 440.0, 220.0, 208.0, 13800.0], index=0, key="pq_v_nom")
                 pq_freq_nom_v = pq_p2.selectbox("Frecuencia (Hz)", [60.0, 50.0], index=0, key="pq_freq_nom")
-                pq_isc_cat_v = pq_p3.selectbox("Relación Isc/IL (IEEE 519)", list(pq.IEEE519_LIMITES_I.keys()), index=1, key="pq_isc_cat")
+                pq_isc_cat_v = pq_p3.selectbox("Relación Isc/IL (IEEE 519-2022)", list(pq.IEEE519_LIMITES_I.keys()), index=1, key="pq_isc_cat")
                 pq_p_cont_v = pq_p4.number_input("Pot. Contratada (kW)", min_value=0.0, value=250.0, step=10.0, key="pq_p_cont")
                 pq_fp_obj_v = pq_p5.number_input("FP Objetivo", min_value=0.85, max_value=0.99, value=0.95, step=0.01, key="pq_fp_obj")
 
-                st.markdown("**🔖 Trazabilidad Metrológica y Firma del Informe PDF**")
+                st.markdown("**🧲 Datos del Transformador y Banco de Capacitores (Cálculo de Resonancia h_r e Isc/IL)**")
+                tr1, tr2, tr3, tr4 = st.columns([1.15, 1.0, 1.15, 0.95])
+                pq_trafo_kva_v = tr1.number_input("Trafo S_n (kVA) [0 = Auto]", min_value=0.0, max_value=20000.0, value=0.0, step=50.0, key="pq_trafo_kva", help="Si es 0, estima el calibre comercial según kVA máx. medidos.")
+                pq_trafo_ucc_v = tr2.number_input("Impedancia u_cc (%)", min_value=2.0, max_value=15.0, value=5.5, step=0.5, key="pq_trafo_ucc")
+                pq_banco_eval_v = tr3.number_input("Banco Q_c a evaluar (kVAR) [0 = Auto]", min_value=0.0, max_value=5000.0, value=0.0, step=25.0, key="pq_banco_eval", help="Si es 0, evalúa automáticamente el banco sugerido para el FP objetivo.")
+                pq_esc_banco_v = tr4.number_input("Escalones del Banco", min_value=1, max_value=12, value=4, step=1, key="pq_esc_banco")
+
+                st.markdown("**🔖 Trazabilidad Metrológica, Perfil Económico (RD) y Firma del Informe PDF**")
                 tm1, tm2, tm3, tm4 = st.columns([1.2, 1.1, 1.0, 1.0])
                 pq_auditor_v = tm1.text_input("Ingeniero Auditor", value="Ing. Manuelín R. Del Villar", key="pq_auditor")
                 pq_registro_v = tm2.text_input("Registro / Colegiado", value="Ing. Eléctrico • Energy & Control", key="pq_registro")
                 pq_serie_v = tm3.text_input("N.º Serie Analizador", value="FLUKE-1738-08491", key="pq_serie")
                 pq_calibracion_v = tm4.text_input("Calibración Vigente", value="2026-06-15 (Vigente)", key="pq_calibracion")
 
-                tl1, tl2 = st.columns([1.4, 1.2])
-                pq_tarifa_v = tl1.slider("Tarifa Eléctrica Referencial ($/kWh o €/kWh):", 0.05, 0.45, 0.18, 0.01, key="pq_tarifa")
-                pq_logo_up_v = tl2.file_uploader("Logo del Cliente para portada PDF (opcional — PNG/JPG)", type=["png", "jpg", "jpeg"], key="pq_logo_cli")
+                tl1, tl2, tl3 = st.columns([1.25, 0.85, 1.15])
+                pq_perfil_econ_v = tl1.selectbox("Perfil Tarifario / País", list(pq.PRESETS_ECONOMICOS.keys()), index=0, key="pq_perfil_econ")
+                _p_cfg_cur = pq.PRESETS_ECONOMICOS[pq_perfil_econ_v]
+                pq_moneda_base_v = _p_cfg_cur["moneda"]
+                pq_tarifa_v = tl2.number_input(
+                    f"Tarifa Ref. ({pq_moneda_base_v}/kWh)",
+                    min_value=0.01, max_value=50.0,
+                    value=float(_p_cfg_cur["tarifa_llano"]),
+                    step=0.25 if pq_moneda_base_v == "RD$" else 0.01,
+                    key=f"pq_tarifa_{pq_moneda_base_v}",
+                )
+                pq_logo_up_v = tl3.file_uploader("Logo Cliente PDF (PNG/JPG)", type=["png", "jpg", "jpeg"], key="pq_logo_cli")
                 pq_logo_b = pq_logo_up_v.getvalue() if pq_logo_up_v is not None else None
 
         return (
             pq_cliente_v, pq_punto_v, pq_analizador_v, pq_v_nom_v, pq_freq_nom_v,
             pq_isc_cat_v, pq_p_cont_v, pq_fp_obj_v, pq_auditor_v, pq_registro_v,
-            pq_serie_v, pq_calibracion_v, pq_tarifa_v, pq_logo_b
+            pq_serie_v, pq_calibracion_v, pq_tarifa_v, pq_logo_b,
+            pq_trafo_kva_v, pq_trafo_ucc_v, pq_banco_eval_v, pq_esc_banco_v,
+            pq_perfil_econ_v, pq_moneda_base_v
         )
 
     (
         pq_cliente, pq_punto, pq_analizador, pq_v_nom, pq_freq_nom,
         pq_isc_cat, pq_p_cont, pq_fp_obj, pq_auditor, pq_registro,
-        pq_serie, pq_calibracion, pq_tarifa, pq_logo_bytes
+        pq_serie, pq_calibracion, pq_tarifa, pq_logo_bytes,
+        pq_trafo_kva, pq_trafo_ucc, pq_banco_eval, pq_esc_banco,
+        pq_perfil_econ, pq_moneda_base
     ) = _render_panel_carga_y_config(expanded_panel=(not tiene_datos_pq))
 
     # Procesar y mostrar el flujo completo de 6 etapas si hay dataset cargado
@@ -1618,6 +1641,12 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
             potencia_contratada_kw=float(pq_p_cont),
             fp_objetivo=float(pq_fp_obj),
             tarifa_kwh=float(pq_tarifa),
+            moneda=pq_moneda_base,
+            trafo_kva=float(pq_trafo_kva),
+            trafo_ucc_pct=float(pq_trafo_ucc),
+            banco_kvar_eval=float(pq_banco_eval),
+            num_escalones_banco=int(pq_esc_banco),
+            tiene_armonicos_pares=meta_import.get("tiene_armonicos_pares"),
         )
         meta_estudio_cur = {
             "cliente": pq_cliente.strip() or "Planta Industrial",
@@ -1706,11 +1735,11 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                     "crit" if rg["fp_prom"] < 0.90 else "ok",
                 ),
                 (
-                    "🌊 THD_V / THD_I (P95)",
-                    f"{rg['thd_v_p95']:.1f}% / {rg['thd_i_p95']:.1f}%",
-                    f"Factor K = {rg['factor_k_p95']:.2f} (Lím. V ≤ 5%)",
-                    "#dc2626" if (rg["thd_v_p95"] > 5.0 or rg["thd_i_p95"] > 12.0) else "#059669",
-                    "crit" if (rg["thd_v_p95"] > 5.0 or rg["thd_i_p95"] > 12.0) else "ok",
+                    "🌊 THD_V / TDD_I (P95)",
+                    f"{rg['thd_v_p95']:.1f}% / {rg.get('tdd_p95', rg['thd_i_p95']):.1f}%",
+                    f"THD_I={rg['thd_i_p95']:.1f}% | K={rg['factor_k_p95']:.2f} | Lím V≤{res_pq['limites_tension_ieee']['thd_v_lim']:.0f}% (Al. {res_pq['limites_tension_ieee']['thd_v_warn']:.0f}%)",
+                    "#dc2626" if (rg["thd_v_p95"] > res_pq["limites_tension_ieee"]["thd_v_lim"] or rg.get("tdd_p95", 0) > res_pq["limites_ieee"]["tdd"]) else ("#d97706" if rg["thd_v_p95"] > res_pq["limites_tension_ieee"]["thd_v_warn"] else "#059669"),
+                    "crit" if (rg["thd_v_p95"] > res_pq["limites_tension_ieee"]["thd_v_lim"] or rg.get("tdd_p95", 0) > res_pq["limites_ieee"]["tdd"]) else ("warn" if rg["thd_v_p95"] > res_pq["limites_tension_ieee"]["thd_v_warn"] else "ok"),
                 ),
                 (
                     "⚖️ Deseq. V / Neutro",
@@ -1849,30 +1878,65 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                     with st.container(border=True):
                         st.plotly_chart(charts.grafica_espectro_armonicos(res_pq["df_espectro"], "voltaje"), use_container_width=True)
 
-                st.caption("Diagnóstico por familia armónica (🔴 Fuera de límite IEEE 519 • 🟠 >75% del límite • 🟢 En rango):")
-                fam_cols = st.columns(3, gap="medium")
-                for idx_fm, fam in enumerate(expl["armonicos_familias"]):
-                    col_bd = "#ef4444" if "Fuera" in fam["estado"] else ("#f59e0b" if "Precaución" in fam["estado"] else "#10b981")
-                    bg_fm = "#fef2f2" if "Fuera" in fam["estado"] else ("#fffbeb" if "Precaución" in fam["estado"] else "#ecfdf5")
-                    with fam_cols[idx_fm % 3]:
+                st.caption("Diagnóstico por familia armónica — incluye **Alarma de Asimetría por Armónicos Pares (H2, H4, H6)** (🔴 Fuera de límite / Crítico • 🟡 Precaución / Asimetría • 🟢 En rango):")
+                fams_list = expl["armonicos_familias"]
+                for row_start in range(0, len(fams_list), 2):
+                    fam_row_cols = st.columns(2, gap="medium")
+                    for c_idx, fam in enumerate(fams_list[row_start:row_start + 2]):
+                        col_bd = "#ef4444" if ("Fuera" in fam["estado"] or "Crítica" in fam["estado"]) else ("#f59e0b" if ("Precaución" in fam["estado"] or "Asimetría" in fam["estado"]) else ("#64748b" if "No incluidos" in fam["estado"] else "#10b981"))
+                        bg_fm = "#fef2f2" if ("Fuera" in fam["estado"] or "Crítica" in fam["estado"]) else ("#fffbeb" if ("Precaución" in fam["estado"] or "Asimetría" in fam["estado"]) else ("#f8fafc" if "No incluidos" in fam["estado"] else "#ecfdf5"))
+                        with fam_row_cols[c_idx]:
+                            st.markdown(
+                                f'<div style="background:{bg_fm}; border:1px solid #e2e8f0; border-top:4px solid {col_bd}; '
+                                f'border-radius:10px; padding:12px 14px; margin-bottom:10px;">'
+                                f'<div style="font-weight:800; color:#0b2239; font-size:0.89rem; margin-bottom:5px;">{fam["estado"]} — {fam["familia"]}</div>'
+                                f'<div style="font-size:0.80rem; color:#0f172a; margin-bottom:6px;"><b>Medido:</b> {fam["medido"]}<br><b>Límite:</b> {fam["limite"]}</div>'
+                                f'<div style="font-size:0.81rem; color:#334155; margin-bottom:6px;">{_md_to_html(fam["que_pasa"])}</div>'
+                                f'<div style="font-size:0.81rem; color:#0b2239;"><b>🛠️ Solución:</b> {_md_to_html(fam["solucion"])}</div>'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
+
+                ares = res_pq["analisis_resonancia"]
+                with st.container(border=True):
+                    st.markdown("**🧲 Cálculo de Orden de Resonancia Paralela con Capacitores ($h_r = \sqrt{S_{cc}/Q_c}$)**")
+                    if ares["isc_il_sugerida"] != pq_isc_cat:
+                        st.info(
+                            f"💡 **Sugerencia automática IEEE 519-2022:** con el transformador de **{ares['trafo_kva_usado']:.0f} kVA** (u_cc={ares['trafo_ucc_pct']:.1f}%) "
+                            f"y demanda máxima **I_L = {res_pq['i_l_demanda']:.0f} A**, la relación calculada es **I_sc/I_L ≈ {ares['isc_il_calc']:.1f}** → "
+                            f"categoría sugerida **`{ares['isc_il_sugerida']}`** (actualmente seleccionada: `{pq_isc_cat}`). Puedes ajustarla en ⚙️ Configuración."
+                        )
+                    res_kpis = [
+                        ("⚡ Cortocircuito (S_cc / I_sc)", f"{ares['scc_kva']:,.0f} kVA", f"I_sc ≈ {ares['isc_a']:,.0f} A (Trafo {ares['trafo_kva_usado']:.0f} kVA{' est.' if ares['trafo_estimado'] else ''}, u_cc={ares['trafo_ucc_pct']}%)", "#0b2239", "info"),
+                        ("📐 Relación I_sc / I_L", f"{ares['isc_il_calc']:.1f}", f"Sugerido: {ares['isc_il_sugerida'].split('(')[0].strip()}", "#0284c7", "info"),
+                        ("🎯 Riesgo Banco Estándar", f"{ares['n_criticos']} crítico(s) / {ares['n_precaucion']} prec.", f"Banco evaluado: {ares['banco_kvar_usado']:.0f} kVAR ({ares['num_escalones']} pasos)", "#dc2626" if ares["n_criticos"] > 0 else ("#d97706" if ares["n_precaucion"] > 0 else "#059669"), "crit" if ares["n_criticos"] > 0 else ("warn" if ares["n_precaucion"] > 0 else "ok")),
+                        ("🛡️ Reactor Detuned Sugerido", f"p = {ares['p_detuned_sug']:.0f}%", f"h_r = {ares['h_detuned_sug']:.2f} ({ares['f_detuned_sug']:.0f} Hz seguro)", "#059669", "ok"),
+                    ]
+                    _render_kpi_grid(res_kpis, min_width=185)
+
+                    rc1, rc2 = st.columns([1.25, 1.0], gap="medium")
+                    with rc1:
+                        st.plotly_chart(charts.grafica_resonancia_escalones(ares, freq_nom=float(pq_freq_nom)), use_container_width=True)
+                    with rc2:
+                        st.dataframe(
+                            ares["df_escalones"].drop(columns=["paso_num"], errors="ignore"),
+                            use_container_width=True,
+                            hide_index=True,
+                        )
                         st.markdown(
-                            f'<div style="background:{bg_fm}; border:1px solid #e2e8f0; border-top:4px solid {col_bd}; '
-                            f'border-radius:10px; padding:12px 14px; height:100%;">'
-                            f'<div style="font-weight:800; color:#0b2239; font-size:0.88rem; margin-bottom:5px;">{fam["estado"]}<br>{fam["familia"]}</div>'
-                            f'<div style="font-size:0.80rem; color:#0f172a; margin-bottom:6px;"><b>Medido:</b> {fam["medido"]}<br><b>Límite:</b> {fam["limite"]}</div>'
-                            f'<div style="font-size:0.81rem; color:#334155; margin-bottom:6px;">{_md_to_html(fam["que_pasa"])}</div>'
-                            f'<div style="font-size:0.81rem; color:#0b2239;"><b>🛠️ Solución:</b> {_md_to_html(fam["solucion"])}</div>'
-                            f'</div>',
+                            f'<div style="background:#f0f9ff; border-left:4px solid #0284c7; border-radius:8px; padding:10px 12px; font-size:0.82rem; color:#0b2239;">'
+                            f'<b>🛠️ Recomendación:</b> {ares["solucion_texto"]}</div>',
                             unsafe_allow_html=True,
                         )
 
-                with st.expander("📊 Ver Tabla Detallada de Armónicos Individuales (H3–H25) vs. Límites IEEE 519", expanded=False):
+                with st.expander("📊 Ver Tabla Detallada de Armónicos Individuales (H2–H25) vs. Límites IEEE 519-2022 (% I_L y % I₁)", expanded=False):
                     df_esp_clean = res_pq["df_espectro"][[
-                        "Orden", "Secuencia", "I_P95_Total (%)", "Limite_IEEE519_I (%)", "Estado_I",
+                        "Orden", "Secuencia", "I_P95_TDD (%)", "I_P95_Total (%)", "Limite_IEEE519_I (%)", "Estado_I",
                         "V_P95_Total (%)", "V_P95_Gen (%)", "Limite_IEEE519_V (%)", "Estado_V", "Origen Típico"
                     ]].rename(columns={
-                        "I_P95_Total (%)": "I P95 (%)",
-                        "Limite_IEEE519_I (%)": "Lím. I (%)",
+                        "I_P95_TDD (%)": "I P95 (% I_L — TDD)",
+                        "I_P95_Total (%)": "I P95 (% I₁)",
+                        "Limite_IEEE519_I (%)": "Lím. I (% I_L)",
                         "Estado_I": "Estado I",
                         "V_P95_Total (%)": "V P95 (%)",
                         "V_P95_Gen (%)": "V Gen (%)",
@@ -1963,7 +2027,7 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                     ),
                     (
                         "💰 Ahorro Anual Estimado",
-                        f"${res_pq['ahorro_anual_est']:,.0f} / año",
+                        f"{pq_moneda_base} {res_pq['ahorro_anual_est']:,.0f} / año",
                         "Corrección FP + reducción de pérdidas",
                         "#059669",
                         "ok",
@@ -2019,7 +2083,7 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                         ),
                         (
                             "💸 Costo Anual Standby",
-                            f"${mc['costo_no_prod_anual']:,.0f} / año",
+                            f"{pq_moneda_base} {mc['costo_no_prod_anual']:,.0f} / año",
                             f"~{mc['kwh_no_prod_anual']:,.0f} kWh/año fuera de turno",
                             "#d97706",
                             "warn",
@@ -2063,10 +2127,10 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
 
             def _cargar_defaults_sim():
                 st.session_state["sim_aplicar_banco"] = sug_cfg["aplicar_banco"]
-                st.session_state["sim_kvar_banco"] = int(sug_cfg["kvar_banco"])
+                st.session_state["sim_kvar_banco"] = max(25, int(sug_cfg["kvar_banco"]))
                 st.session_state["sim_es_detuned"] = sug_cfg["es_detuned"]
                 st.session_state["sim_aplicar_apf"] = sug_cfg["aplicar_apf"]
-                st.session_state["sim_amp_apf"] = int(sug_cfg["amp_apf"])
+                st.session_state["sim_amp_apf"] = max(25, int(sug_cfg["amp_apf"]))
                 st.session_state["sim_aplicar_react"] = sug_cfg["aplicar_reactancias_vfd"]
                 st.session_state["sim_aplicar_bal"] = sug_cfg["aplicar_balanceo"]
                 st.session_state["sim_pct_bal"] = int(sug_cfg["pct_mejora_balanceo"])
@@ -2081,6 +2145,13 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
 
             if st.session_state.get("sim_defaults_sig") != sim_sig or st.session_state.pop("sim_force_reset_rec", False):
                 _cargar_defaults_sim()
+
+            sim_esc_pend = st.session_state.pop("sim_apply_escenario", None)
+            if sim_esc_pend is not None:
+                st.session_state["sim_aplicar_apf"] = bool(sim_esc_pend.get("aplicar_apf", False))
+                if "amp_apf" in sim_esc_pend:
+                    st.session_state["sim_amp_apf"] = max(25, int(sim_esc_pend["amp_apf"]))
+                st.session_state["sim_aplicar_react"] = bool(sim_esc_pend.get("aplicar_react", False))
 
             with st.expander("🛠️ Configurar Paquete de Mejoras a Simular (Pre-cargado desde el Diagnóstico)", expanded=True):
                 sb_top1, sb_top2 = st.columns([2.4, 1.0], vertical_alignment="center")
@@ -2164,6 +2235,11 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                 potencia_contratada_kw=float(pq_p_cont),
                 fp_objetivo=float(pq_fp_obj),
                 tarifa_kwh=float(pq_tarifa),
+                moneda=pq_moneda_base,
+                trafo_kva=float(pq_trafo_kva),
+                trafo_ucc_pct=float(pq_trafo_ucc),
+                banco_kvar_eval=float(pq_banco_eval),
+                num_escalones_banco=int(pq_esc_banco),
             )
             res_sim = sim_res["res_sim"]
             rg_sim = res_sim["res_global"]
@@ -2387,6 +2463,11 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                     potencia_contratada_kw=float(pq_p_cont),
                     fp_objetivo=float(pq_fp_obj),
                     tarifa_kwh=float(pq_tarifa),
+                    moneda=pq_moneda_base,
+                    trafo_kva=float(pq_trafo_kva),
+                    trafo_ucc_pct=float(pq_trafo_ucc),
+                    banco_kvar_eval=float(pq_banco_eval),
+                    num_escalones_banco=int(pq_esc_banco),
                 )
 
                 pct_v = verif_res["pct_cumplimiento"]
@@ -2431,36 +2512,80 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                 st.info("👆 Sube una nueva medición real de 7 días (o pulsa **🧪 Probar Demo**) para emitir el **Acta de Cumplimiento Post-Implementación** e incluirla automáticamente en el PDF y Excel.")
 
         # ======================================================================
-        # TAB 5: 💰 SIMULADOR FINANCIERO (ROI, VAN, TIR Y CO₂ — SINCRONIZABLE)
+        # TAB 5: 💰 SIMULADOR FINANCIERO (REPÚBLICA DOMINICANA RD$ / US$ / € + MITIGACIÓN HÍBRIDA)
         # ======================================================================
         with sub_pq_fin:
             _render_section_header(
                 "💰",
-                "Evaluación Financiera y Ambiental (CAPEX, Payback, VAN, TIR y CO₂)",
-                "Traduce el paquete de ingeniería en un caso de negocio claro para la gerencia e intégralo automáticamente en el informe PDF/Excel.",
+                "Evaluación Financiera y Ambiental — Adaptada a República Dominicana (SIE / SENI)",
+                "Tarifas EDEs (MTD-1, MTD-2, BTD en RD$ o US$), factor de emisión SENI (0.63 kg CO₂e/kWh), comparativa de mitigación híbrida y flujo de caja.",
             )
 
-            capex_banco_sim = float(cfg_mejoras_cur["kvar_banco"] * 115.0) if cfg_mejoras_cur["aplicar_banco"] else 0.0
-            capex_apf_sim = float(cfg_mejoras_cur["amp_apf"] * 165.0) if cfg_mejoras_cur["aplicar_apf"] else 0.0
-            capex_otros_sim = (
-                (1200.0 if cfg_mejoras_cur["aplicar_balanceo"] else 0.0)
-                + (1800.0 if cfg_mejoras_cur["aplicar_reactancias_vfd"] else 0.0)
-                + (2500.0 if cfg_mejoras_cur["aplicar_zigzag_neutro"] else 0.0)
+            presets_nombres = list(pq.PRESETS_ECONOMICOS.keys())
+            if st.session_state.get("pq_perfil_econ_last") != pq_perfil_econ:
+                st.session_state["pq_perfil_econ_last"] = pq_perfil_econ
+                if pq_perfil_econ in presets_nombres:
+                    st.session_state["fin_perfil_sel"] = pq_perfil_econ
+            if "fin_perfil_sel" not in st.session_state or st.session_state["fin_perfil_sel"] not in presets_nombres:
+                st.session_state["fin_perfil_sel"] = pq_perfil_econ if pq_perfil_econ in presets_nombres else presets_nombres[0]
+
+            # Selector de Perfil Económico RD / Internacional
+            pr_c1, pr_c2 = st.columns([2.2, 1.0], vertical_alignment="bottom")
+            fin_perfil_cur = pr_c1.selectbox(
+                "🇩🇴 Perfil Tarifario y Económico (República Dominicana / Internacional)",
+                presets_nombres,
+                key="fin_perfil_sel",
             )
+            preset_cfg = pq.PRESETS_ECONOMICOS[fin_perfil_cur]
+            if pr_c2.button("⚡ Aplicar Tarifa y Costos del Perfil", type="primary", use_container_width=True, key="btn_fin_apply_preset"):
+                st.session_state["fin_force_preset"] = True
+                st.rerun()
+
+            st.caption(f"ℹ️ {preset_cfg['descripcion']}")
+
             red_fant_sim = int(cfg_mejoras_cur["pct_red_fantasma"]) if cfg_mejoras_cur["aplicar_red_fantasma"] else 0
             rec_pico_sim = int(cfg_mejoras_cur["pct_recorte_pico"]) if cfg_mejoras_cur["aplicar_recorte_pico"] else 0
 
-            if st.session_state.pop("fin_sync_from_sim", False) or st.session_state.get("fin_init_sig") != sim_sig:
-                st.session_state["fin_capex_banco"] = capex_banco_sim
-                st.session_state["fin_capex_apf"] = capex_apf_sim
-                st.session_state["fin_capex_otros"] = capex_otros_sim if capex_otros_sim > 0 else 1500.0
+            capex_banco_preset = float(cfg_mejoras_cur["kvar_banco"] * preset_cfg["costo_unit_kvar"]) if cfg_mejoras_cur["aplicar_banco"] else 0.0
+            capex_apf_preset = float(cfg_mejoras_cur["amp_apf"] * preset_cfg["costo_unit_apf_a"]) if cfg_mejoras_cur["aplicar_apf"] else 0.0
+            capex_otros_preset = (
+                (preset_cfg["capex_bal_base"] if cfg_mejoras_cur["aplicar_balanceo"] else 0.0)
+                + (preset_cfg["capex_react_base"] if cfg_mejoras_cur["aplicar_reactancias_vfd"] else 0.0)
+                + (preset_cfg["capex_zigzag_base"] if cfg_mejoras_cur["aplicar_zigzag_neutro"] else 0.0)
+            )
+
+            fin_sig_full = f"{sim_sig}_{fin_perfil_cur}"
+            esc_pend = st.session_state.pop("fin_apply_escenario", None)
+            if esc_pend is not None:
+                st.session_state["fin_capex_banco"] = float(esc_pend["capex_banco"])
+                st.session_state["fin_capex_apf"] = float(esc_pend["capex_apf"])
+                st.session_state["fin_capex_otros"] = float(esc_pend["capex_otros"])
+                st.session_state["fin_init_sig"] = fin_sig_full
+            elif (
+                st.session_state.pop("fin_force_preset", False)
+                or st.session_state.pop("fin_sync_from_sim", False)
+                or st.session_state.get("fin_init_sig") != fin_sig_full
+            ):
+                st.session_state["fin_moneda"] = preset_cfg["moneda"]
+                st.session_state["fin_tasa_cambio"] = float(preset_cfg["tasa_cambio_rd_usd"])
+                st.session_state["fin_cargo_kw"] = float(preset_cfg["cargo_demanda_kw_mes"])
+                st.session_state["fin_co2"] = float(preset_cfg["factor_emision_co2"])
+                st.session_state["fin_t_punta"] = float(preset_cfg["tarifa_punta"])
+                st.session_state["fin_t_llano"] = float(preset_cfg["tarifa_llano"])
+                st.session_state["fin_t_valle"] = float(preset_cfg["tarifa_valle"])
+                st.session_state["fin_fp_umbral"] = float(preset_cfg["fp_umbral_pen"])
+                st.session_state["fin_wacc"] = float(preset_cfg["wacc_pct"])
+                st.session_state["fin_opex_pct"] = float(preset_cfg["opex_pct"])
+                st.session_state["fin_capex_banco"] = capex_banco_preset
+                st.session_state["fin_capex_apf"] = capex_apf_preset
+                st.session_state["fin_capex_otros"] = capex_otros_preset if capex_otros_preset > 0 else float(preset_cfg["capex_bal_base"])
                 st.session_state["fin_red_fant"] = red_fant_sim
                 st.session_state["fin_rec_pico"] = rec_pico_sim
-                st.session_state["fin_init_sig"] = sim_sig
+                st.session_state["fin_init_sig"] = fin_sig_full
 
-            with st.expander("🧾 Parámetros Tarifarios, CAPEX de Soluciones y Tasa de Descuento (WACC)", expanded=True):
+            with st.expander("🧾 Parámetros Tarifarios (EDEs RD / SIE), CAPEX Local y Tasa de Descuento (WACC)", expanded=True):
                 fs_top1, fs_top2 = st.columns([2.3, 1.1], vertical_alignment="center")
-                fs_top1.caption("Ajusta tarifas, inversión o sincroniza en 1 clic los montos con las medidas activadas en **🔮 3. Simulación**.")
+                fs_top1.caption("Ajusta los valores exactos de tu factura EDESUR/EDENORTE/EDEESTE o sincroniza los montos con **🔮 3. Simulación**.")
                 if fs_top2.button("🔗 Sincronizar con Simulación", use_container_width=True, key="btn_fin_sync_sim"):
                     st.session_state["fin_sync_from_sim"] = True
                     st.rerun()
@@ -2468,16 +2593,19 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                 fin_g1, fin_g2 = st.columns(2, gap="medium")
                 with fin_g1:
                     with st.container(border=True):
-                        st.markdown("**⚡ Estructura Tarifaria y Emisiones**")
-                        fc1, fc2, fc3 = st.columns([0.8, 1.1, 1.1])
-                        fin_moneda = fc1.selectbox("Moneda", ["$", "€"], index=0, key="fin_moneda")
-                        fin_cargo_kw = fc2.number_input("Cargo Demanda (/kW-mes)", min_value=0.0, value=14.0, step=1.0, key="fin_cargo_kw")
-                        fin_co2 = fc3.number_input("Factor CO₂ (kg/kWh)", min_value=0.05, max_value=1.0, value=0.42, step=0.02, key="fin_co2")
+                        st.markdown("**⚡ Estructura Tarifaria, Tasa RD$/US$ y Emisiones SENI**")
+                        fc1, fc2, fc3, fc4 = st.columns([0.85, 0.95, 1.1, 1.0])
+                        fin_moneda = fc1.selectbox("Moneda", ["RD$", "US$", "€"], key="fin_moneda")
+                        fin_tasa_cambio = fc2.number_input("RD$ / US$", min_value=1.0, max_value=200.0, step=0.25, key="fin_tasa_cambio", help="Tasa de referencia BCRD para equivalencia en dólares.")
+                        fin_cargo_kw = fc3.number_input(f"Demanda ({fin_moneda}/kW-mes)", min_value=0.0, step=25.0 if fin_moneda == "RD$" else 1.0, key="fin_cargo_kw")
+                        fin_co2 = fc4.number_input("CO₂ (kg/kWh)", min_value=0.05, max_value=1.2, step=0.02, key="fin_co2", help="SENI RD (MEM): 0.63 kg CO₂e/kWh.")
 
-                        ft1, ft2, ft3 = st.columns(3)
-                        fin_t_punta = ft1.number_input("Tarifa Punta (/kWh)", min_value=0.01, value=round(float(pq_tarifa) * 1.22, 3), step=0.01, key="fin_t_punta")
-                        fin_t_llano = ft2.number_input("Tarifa Llano (/kWh)", min_value=0.01, value=float(pq_tarifa), step=0.01, key="fin_t_llano")
-                        fin_t_valle = ft3.number_input("Tarifa Valle (/kWh)", min_value=0.01, value=round(float(pq_tarifa) * 0.72, 3), step=0.01, key="fin_t_valle")
+                        step_tar = 0.25 if fin_moneda == "RD$" else 0.01
+                        ft1, ft2, ft3, ft4 = st.columns([1.0, 1.0, 1.0, 0.9])
+                        fin_t_punta = ft1.number_input(f"Punta ({fin_moneda}/kWh)", min_value=0.01, step=step_tar, key="fin_t_punta", help="En RD (SENI): 19:00–23:59.")
+                        fin_t_llano = ft2.number_input(f"Llano ({fin_moneda}/kWh)", min_value=0.01, step=step_tar, key="fin_t_llano")
+                        fin_t_valle = ft3.number_input(f"Valle ({fin_moneda}/kWh)", min_value=0.01, step=step_tar, key="fin_t_valle")
+                        fin_fp_umbral = ft4.number_input("Penal. FP <", min_value=0.80, max_value=0.98, step=0.01, key="fin_fp_umbral", help="En EDEs RD el recargo por reactiva aplica con FP < 0.90.")
 
                         fa1, fa2 = st.columns(2)
                         fin_red_fant = fa1.slider("Reducción Carga Fantasma (%)", 0, 50, step=5, key="fin_red_fant")
@@ -2485,30 +2613,49 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
 
                 with fin_g2:
                     with st.container(border=True):
-                        st.markdown("**🏗️ Inversión (CAPEX), OPEX y Evaluación**")
+                        st.markdown("**🏗️ Inversión Local (CAPEX), OPEX y Evaluación**")
+                        step_capex = 25000.0 if fin_moneda == "RD$" else 500.0
                         fi1, fi2 = st.columns(2)
-                        fin_capex_banco = fi1.number_input(f"CAPEX Banco ({int(cfg_mejoras_cur['kvar_banco'])} kVAR)", min_value=0.0, step=500.0, key="fin_capex_banco")
-                        fin_capex_apf = fi2.number_input(f"CAPEX Filtro APF ({int(cfg_mejoras_cur['amp_apf'])} A)", min_value=0.0, step=500.0, key="fin_capex_apf")
+                        fin_capex_banco = fi1.number_input(f"CAPEX Banco ({int(cfg_mejoras_cur['kvar_banco'])} kVAR)", min_value=0.0, step=step_capex, key="fin_capex_banco")
+                        fin_capex_apf = fi2.number_input(f"CAPEX Filtro APF ({int(cfg_mejoras_cur['amp_apf'])} A)", min_value=0.0, step=step_capex, key="fin_capex_apf")
 
                         fi3, fi4 = st.columns(2)
-                        fin_capex_otros = fi3.number_input("CAPEX Balanceo / Reactancias / Otros", min_value=0.0, step=250.0, key="fin_capex_otros")
-                        fin_opex_pct = fi4.number_input("OPEX Mant. Anual (% CAPEX)", min_value=0.0, max_value=20.0, value=3.0, step=0.5, key="fin_opex_pct")
+                        fin_capex_otros = fi3.number_input("CAPEX Balanceo / Reactancias / Otros", min_value=0.0, step=step_capex / 2.0, key="fin_capex_otros")
+                        fin_opex_pct = fi4.number_input("OPEX Mant. Anual (% CAPEX)", min_value=0.0, max_value=20.0, step=0.5, key="fin_opex_pct")
 
                         fw1, fw2 = st.columns(2)
-                        fin_wacc = fw1.number_input("Tasa Descuento WACC (%)", min_value=1.0, max_value=30.0, value=10.0, step=0.5, key="fin_wacc")
+                        fin_wacc = fw1.number_input("Tasa Descuento WACC (%)", min_value=1.0, max_value=30.0, step=0.5, key="fin_wacc")
                         fin_horiz = fw2.selectbox("Horizonte (Años)", [3, 5, 7, 10], index=1, key="fin_horiz")
+
+            # Ajustar costos unitarios a la moneda seleccionada por el usuario
+            if fin_moneda == "RD$":
+                cu_kvar_use = round(130.0 * float(fin_tasa_cambio), -2)
+                cu_apf_use = round(185.0 * float(fin_tasa_cambio), -2)
+                c_react_use = round(1850.0 * float(fin_tasa_cambio), -3)
+                c_bal_use = round(1200.0 * float(fin_tasa_cambio), -3)
+            elif fin_moneda == "US$":
+                cu_kvar_use, cu_apf_use, c_react_use, c_bal_use = 130.0, 185.0, 1850.0, 1200.0
+            else:
+                cu_kvar_use, cu_apf_use, c_react_use, c_bal_use = 115.0, 165.0, 1800.0, 1200.0
 
             fin_res = pq.calcular_evaluacion_financiera_pq(df_pq_norm, res_pq, {
                 "moneda_sim": fin_moneda,
+                "tasa_cambio_rd_usd": fin_tasa_cambio,
+                "horario_punta": preset_cfg["horario_punta"],
+                "perfil_economico": fin_perfil_cur,
                 "tarifa_punta": fin_t_punta,
                 "tarifa_llano": fin_t_llano,
                 "tarifa_valle": fin_t_valle,
                 "cargo_demanda_kw_mes": fin_cargo_kw,
-                "fp_umbral_pen": 0.90,
+                "fp_umbral_pen": fin_fp_umbral,
                 "factor_emision_co2": fin_co2,
                 "capex_banco_detuned": fin_capex_banco,
                 "capex_filtro_apf": fin_capex_apf,
                 "capex_balanceo_otros": fin_capex_otros,
+                "costo_unit_kvar": cu_kvar_use,
+                "costo_unit_apf_a": cu_apf_use,
+                "capex_reactancias_est": c_react_use,
+                "capex_balanceo_est": c_bal_use,
                 "opex_anual_pct": fin_opex_pct,
                 "pct_reduccion_fantasma": fin_red_fant,
                 "pct_recorte_pico_kw": fin_rec_pico,
@@ -2516,18 +2663,21 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                 "horizonte_anios": fin_horiz,
             })
 
-            m_s = fin_res["moneda"]
+            m_raw = fin_res["moneda"]
+            m_s = f"{m_raw} " if len(str(m_raw)) > 1 else m_raw
             pb_lbl = f"{fin_res['payback_meses']:.1f} meses" if fin_res.get("payback_meses") else "No recupera"
             pb_sub = f"{fin_res['payback_anios']:.2f} años (Payback simple)" if fin_res.get("payback_anios") else "Ajustar inversión/ahorros"
             tir_lbl = f"{fin_res['tir_pct']:.1f}%" if fin_res.get("tir_pct") is not None else "N/A"
+            usd_capex_note = f"≈ US$ {fin_res['capex_usd_equiv']:,.0f} @ {fin_tasa_cambio:.2f}" if m_raw == "RD$" else f"OPEX mant. anual: {m_s}{fin_res['opex_anual']:,.0f} ({fin_opex_pct:.1f}%)"
+            usd_aho_note = f"≈ US$ {fin_res['ahorro_neto_usd_equiv']:,.0f}/año | Bruto: {m_s}{fin_res['ahorro_bruto_yr']:,.0f}" if m_raw == "RD$" else f"Bruto: {m_s}{fin_res['ahorro_bruto_yr']:,.0f} (−OPEX)"
 
             fin_kpi_cards = [
                 ("🧾 Factura Anual Estimada", f"{m_s}{fin_res['factura_anual_actual']:,.0f} / año", f"Energía: {m_s}{fin_res['costo_energia_yr']:,.0f} | Reactiva: {m_s}{fin_res['costo_pen_reactiva_yr']:,.0f}", "#0b2239", "info"),
-                ("🏗️ Inversión Total (CAPEX)", f"{m_s}{fin_res['capex_total']:,.0f}", f"OPEX mant. anual: {m_s}{fin_res['opex_anual']:,.0f} ({fin_opex_pct:.1f}%)", "#0284c7", "info"),
-                ("💵 Ahorro Neto Anual", f"{m_s}{fin_res['ahorro_neto_yr']:,.0f} / año", f"Bruto: {m_s}{fin_res['ahorro_bruto_yr']:,.0f} (−OPEX)", "#059669" if fin_res["ahorro_neto_yr"] > 0 else "#dc2626", "ok" if fin_res["ahorro_neto_yr"] > 0 else "crit"),
+                ("🏗️ Inversión Total (CAPEX)", f"{m_s}{fin_res['capex_total']:,.0f}", usd_capex_note, "#0284c7", "info"),
+                ("💵 Ahorro Neto Anual", f"{m_s}{fin_res['ahorro_neto_yr']:,.0f} / año", usd_aho_note, "#059669" if fin_res["ahorro_neto_yr"] > 0 else "#dc2626", "ok" if fin_res["ahorro_neto_yr"] > 0 else "crit"),
                 ("⏱️ Periodo de Recuperación", pb_lbl, pb_sub, "#059669" if (fin_res.get("payback_meses") and fin_res["payback_meses"] <= 24) else "#d97706", "ok" if (fin_res.get("payback_meses") and fin_res["payback_meses"] <= 24) else "warn"),
                 (f"📈 VAN ({fin_res['horizonte']} años @ {fin_res['wacc_pct']}%)", f"{m_s}{fin_res['van']:,.0f}", f"TIR: {tir_lbl} | ROI Acum.: {fin_res['roi_pct']:.0f}%", "#059669" if fin_res["van"] > 0 else "#dc2626", "ok" if fin_res["van"] > 0 else "crit"),
-                ("🌱 Huella de Carbono (CO₂)", f"-{fin_res['t_co2_ahorro_yr']:.1f} t CO₂e/año", f"Actual: {fin_res['t_co2_actual_yr']:.1f} t | Gen diésel 7d: ~{fin_res['litros_diesel_7d']:.0f} L", "#10b981", "ok"),
+                ("🌱 Huella de Carbono (SENI)", f"-{fin_res['t_co2_ahorro_yr']:.1f} t CO₂e/año", f"Actual: {fin_res['t_co2_actual_yr']:.1f} t | Gen 7d: ~{fin_res.get('galones_diesel_7d', 0):.0f} gal ({fin_res['litros_diesel_7d']:.0f} L)", "#10b981", "ok"),
             ]
             _render_kpi_grid(fin_kpi_cards, min_width=185)
 
@@ -2545,6 +2695,45 @@ elif seccion_activa == "⚡ Calidad de Energía (Main / ATS)":
                     use_container_width=True,
                     hide_index=True,
                 )
+
+            comp_hib = fin_res.get("comparativa_hibrida")
+            if comp_hib:
+                with st.container(border=True):
+                    st.markdown("**⚖️ Comparativa Económica de Mitigación Armónica: Solo AHF vs. Estrategia Híbrida vs. Pasivo**")
+                    ea, eb, ec_s = comp_hib["esc_a"], comp_hib["esc_b"], comp_hib["esc_c"]
+                    hib_kpis = [
+                        ("🔌 Calibre AHF (Completo → Híbrido)", f"{ea['AHF (A)']} A → {eb['AHF (A)']} A", f"Ahorro calibre: {max(0, ea['AHF (A)'] - eb['AHF (A)'])} A con reactancias 3–5%", "#0284c7", "info"),
+                        ("💰 Ahorro CAPEX Estrategia Híbrida", f"{m_s}{comp_hib['ahorro_capex_hibrido']:,.0f}", f"{comp_hib['ahorro_capex_hibrido_pct']:.1f}% total | {comp_hib['ahorro_arm_hibrido_pct']:.1f}% en filtrado armónico", "#059669" if comp_hib["ahorro_capex_hibrido"] > 0 else "#64748b", "ok" if comp_hib["ahorro_capex_hibrido"] > 0 else "info"),
+                        ("⏱️ Payback Híbrido vs. Solo AHF", f"{eb['Payback (meses)']:.1f} m" if eb.get("Payback (meses)") else "N/A", f"Solo AHF: {ea['Payback (meses)']:.1f} m | VAN Híbrido: {m_s}{eb['VAN']:,.0f}" if ea.get("Payback (meses)") else f"VAN Híbrido: {m_s}{eb['VAN']:,.0f}", "#059669", "ok"),
+                        ("📏 Escenario Pasivo (Sin AHF)", f"TDD {ec_s['TDD Residual (%)']:.1f}%", ec_s["Cumple IEEE 519"], "#059669" if ec_s["cumple_bool"] else "#dc2626", "ok" if ec_s["cumple_bool"] else "crit"),
+                    ]
+                    _render_kpi_grid(hib_kpis, min_width=185)
+
+                    st.plotly_chart(charts.grafica_comparativa_mitigacion_hibrida(comp_hib), use_container_width=True)
+                    st.dataframe(comp_hib["df_escenarios"], use_container_width=True, hide_index=True)
+
+                    st.markdown(
+                        f'<div style="background:#ecfdf5; border-left:4px solid #059669; border-radius:8px; padding:10px 14px; font-size:0.84rem; color:#064e3b; margin:8px 0 10px 0;">'
+                        f'<b>🧠 Dictamen Financiero-Técnico:</b> {_md_to_html(comp_hib["recomendacion_texto"])}</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                    hb1, hb2, hb3 = st.columns(3, gap="small")
+                    if hb1.button(f"📥 Cargar Escenario A (Solo AHF {ea['AHF (A)']} A)", use_container_width=True, key="btn_load_esc_a"):
+                        st.session_state["fin_apply_escenario"] = {"capex_banco": ea["CAPEX Banco"], "capex_apf": ea["CAPEX AHF"], "capex_otros": ea["CAPEX Otros/React."]}
+                        st.session_state["sim_apply_escenario"] = {"aplicar_apf": ea["AHF (A)"] > 0, "amp_apf": max(25, int(ea["AHF (A)"])), "aplicar_react": False}
+                        st.session_state["pq_feedback_toast"] = ("Escenario A (Solo AHF Completo) cargado en Simulación y ROI.", "⚡")
+                        st.rerun()
+                    if hb2.button(f"⭐ Cargar Escenario B (Híbrido {eb['AHF (A)']} A)", type="primary", use_container_width=True, key="btn_load_esc_b"):
+                        st.session_state["fin_apply_escenario"] = {"capex_banco": eb["CAPEX Banco"], "capex_apf": eb["CAPEX AHF"], "capex_otros": eb["CAPEX Otros/React."]}
+                        st.session_state["sim_apply_escenario"] = {"aplicar_apf": eb["AHF (A)"] > 0, "amp_apf": max(25, int(eb["AHF (A)"])), "aplicar_react": True}
+                        st.session_state["pq_feedback_toast"] = ("Estrategia Híbrida (Reactancias + AHF Reducido) cargada en Simulación y ROI.", "⭐")
+                        st.rerun()
+                    if hb3.button("📥 Cargar Escenario C (Solo Pasivo)", use_container_width=True, key="btn_load_esc_c"):
+                        st.session_state["fin_apply_escenario"] = {"capex_banco": ec_s["CAPEX Banco"], "capex_apf": 0.0, "capex_otros": ec_s["CAPEX Otros/React."]}
+                        st.session_state["sim_apply_escenario"] = {"aplicar_apf": False, "aplicar_react": True}
+                        st.session_state["pq_feedback_toast"] = ("Escenario C (Mitigación Pasiva Básica) cargado en Simulación y ROI.", "🛠️")
+                        st.rerun()
 
         # ======================================================================
         # TAB 6: 📄 CENTRO DE ENTREGABLES (MATRIZ, SOLUCIONES, PDF/EXCEL E HISTORIAL)

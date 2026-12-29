@@ -182,7 +182,10 @@ def generar_excel_calidad_energia(
         {"Indicador": "Corriente Neutro P95 / Máx (A)", "Global (7 días)": f"{rg['i_n_p95']} / {rg['i_n_max']}", "Distribuidora (Red)": f"{rr['i_n_p95']} / {rr['i_n_max']}", "Generador (ATS)": f"{rgen['i_n_p95']} / {rgen['i_n_max']}"},
         {"Indicador": "cos(φ) Promedio / FP Real", "Global (7 días)": f"{rg['cos_phi_prom']} / {rg['fp_prom']}", "Distribuidora (Red)": f"{rr['cos_phi_prom']} / {rr['fp_prom']}", "Generador (ATS)": f"{rgen['cos_phi_prom']} / {rgen['fp_prom']}"},
         {"Indicador": "THD Voltaje P95 / Máx (%)", "Global (7 días)": f"{rg['thd_v_p95']} / {rg['thd_v_max']}", "Distribuidora (Red)": f"{rr['thd_v_p95']} / {rr['thd_v_max']}", "Generador (ATS)": f"{rgen['thd_v_p95']} / {rgen['thd_v_max']}"},
-        {"Indicador": "THD Corriente P95 / Máx (%)", "Global (7 días)": f"{rg['thd_i_p95']} / {rg['thd_i_max']}", "Distribuidora (Red)": f"{rr['thd_i_p95']} / {rr['thd_i_max']}", "Generador (ATS)": f"{rgen['thd_i_p95']} / {rgen['thd_i_max']}"},
+        {"Indicador": "THD Corriente P95 / Máx (% I₁)", "Global (7 días)": f"{rg['thd_i_p95']} / {rg['thd_i_max']}", "Distribuidora (Red)": f"{rr['thd_i_p95']} / {rr['thd_i_max']}", "Generador (ATS)": f"{rgen['thd_i_p95']} / {rgen['thd_i_max']}"},
+        {"Indicador": "TDD Corriente P95 (% I_L — IEEE 519)", "Global (7 días)": f"{rg.get('tdd_p95', 0):.2f}% (I_L={res_pq.get('i_l_demanda', 0):.0f} A)", "Distribuidora (Red)": f"{rr.get('tdd_p95', 0):.2f}%", "Generador (ATS)": f"{rgen.get('tdd_p95', 0):.2f}% (Lím ≤ 5.0%)" if rgen["muestras"] else "—"},
+        {"Indicador": "Resonancia Paralela Capacitores (h_r)", "Global (7 días)": (res_pq.get("analisis_resonancia") or {}).get("estado_global", "N/D"), "Distribuidora (Red)": f"S_cc={(res_pq.get('analisis_resonancia') or {}).get('scc_kva', 0):,.0f} kVA", "Generador (ATS)": f"I_sc/I_L≈{(res_pq.get('analisis_resonancia') or {}).get('isc_il_calc', 0):.1f}"},
+        {"Indicador": "Asimetría Armónicos Pares (H2, H4, H6)", "Global (7 días)": (res_pq.get("analisis_pares") or {}).get("estado_badge", "N/D"), "Distribuidora (Red)": f"H2={(res_pq.get('analisis_pares') or {}).get('h2_i_p95', 0):.2f}% | H4={(res_pq.get('analisis_pares') or {}).get('h4_i_p95', 0):.2f}%", "Generador (ATS)": f"Lím IEEE ≤ {(res_pq.get('analisis_pares') or {}).get('lim_ieee_pares', 3.5):.1f}% IL"},
         {"Indicador": "Factor K P95 (Transformador)", "Global (7 días)": rg["factor_k_p95"], "Distribuidora (Red)": rr["factor_k_p95"], "Generador (ATS)": rgen["factor_k_p95"]},
         {"Indicador": "Frecuencia Mín / Máx (Hz)", "Global (7 días)": f"{rg['freq_min']} / {rg['freq_max']}", "Distribuidora (Red)": f"{rr['freq_min']} / {rr['freq_max']}", "Generador (ATS)": f"{rgen['freq_min']} / {rgen['freq_max']}"},
         {"Indicador": "Perturbaciones (Sags / Swells / Cortes)", "Global (7 días)": f"{rg['sags']} / {rg['swells']} / {rg['cortes']}", "Distribuidora (Red)": f"{rr['sags']} / {rr['swells']} / {rr['cortes']}", "Generador (ATS)": f"{rgen['sags']} / {rgen['swells']} / {rgen['cortes']}"},
@@ -200,7 +203,7 @@ def generar_excel_calidad_energia(
         for d in res_pq["diagnosticos"]
     ])
 
-    df_esp_exp = res_pq["df_espectro"].drop(columns=["h_num"], errors="ignore")
+    df_esp_exp = res_pq["df_espectro"].drop(columns=["h_num", "Es_Par"], errors="ignore")
     df_ev_exp = res_pq["df_eventos"].copy()
     if not df_ev_exp.empty and "Fecha/Hora" in df_ev_exp.columns:
         df_ev_exp["Fecha/Hora"] = df_ev_exp["Fecha/Hora"].astype(str)
@@ -219,6 +222,21 @@ def generar_excel_calidad_energia(
             df_cumpl_exp.to_excel(writer, sheet_name="Cumplimiento_y_Limites", index=False)
         df_diag.to_excel(writer, sheet_name="Diagnostico_y_Soluciones", index=False)
         df_esp_exp.to_excel(writer, sheet_name="Espectro_Armonicos_IEEE519", index=False)
+        ares = res_pq.get("analisis_resonancia") or {}
+        apar = res_pq.get("analisis_pares") or {}
+        if ares and isinstance(ares.get("df_escalones"), pd.DataFrame):
+            df_res_hdr = pd.DataFrame([
+                {"Parámetro de Resonancia / Asimetría": "Transformador de Referencia (kVA)", "Valor": f"{ares['trafo_kva_usado']:.0f} kVA ({'Estimado' if ares.get('trafo_estimado') else 'Ingresado'}) | u_cc={ares['trafo_ucc_pct']:.1f}%"},
+                {"Parámetro de Resonancia / Asimetría": "Potencia / Corriente de Cortocircuito (S_cc / I_sc)", "Valor": f"S_cc={ares['scc_kva']:,.0f} kVA (f_red=0.90) | I_sc={ares['isc_a']:,.0f} A"},
+                {"Parámetro de Resonancia / Asimetría": "Relación I_sc / I_L Calculada y Categoría Sugerida", "Valor": f"{ares['isc_il_calc']:.1f} → {ares['isc_il_sugerida']}"},
+                {"Parámetro de Resonancia / Asimetría": "Banco Evaluado / Estado Global", "Valor": f"{ares['banco_kvar_usado']:.0f} kVAR ({ares['num_escalones']} pasos) — {ares['estado_global']}"},
+                {"Parámetro de Resonancia / Asimetría": "Reactor Desintonizado Recomendado", "Valor": f"Detuned p={ares['p_detuned_sug']:.0f}% (h_r={ares['h_detuned_sug']:.2f} / {ares['f_detuned_sug']:.0f} Hz)"},
+                {"Parámetro de Resonancia / Asimetría": "Diagnóstico Armónicos Pares (H2, H4, H6)", "Valor": f"{apar.get('estado_badge', 'N/D')} — {apar.get('hallazgo', '')}"},
+            ])
+            df_res_hdr.to_excel(writer, sheet_name="Resonancia_y_Pares", index=False, startrow=0)
+            ares["df_escalones"].drop(columns=["paso_num"], errors="ignore").to_excel(
+                writer, sheet_name="Resonancia_y_Pares", index=False, startrow=len(df_res_hdr) + 3
+            )
         if not df_ev_exp.empty:
             df_ev_exp.to_excel(writer, sheet_name="Eventos_ITIC_ATS", index=False)
         if piv_kw is not None and not piv_kw.empty:
@@ -227,7 +245,8 @@ def generar_excel_calidad_energia(
             piv_exp.index.name = "Día"
             piv_exp.reset_index().to_excel(writer, sheet_name="Mapa_Calor_7x24_kW", index=False)
         if fin_res is not None:
-            m = fin_res.get("moneda", "$")
+            m_raw = fin_res.get("moneda", "RD$")
+            m = f"{m_raw} " if len(str(m_raw)) > 1 else m_raw
             df_fin_kpi = pd.DataFrame([
                 {"Indicador Financiero / Ambiental": "Factura Eléctrica Anual Actual Est.", "Valor": f"{m}{fin_res['factura_anual_actual']:,.0f} / año"},
                 {"Indicador Financiero / Ambiental": "Inversión Total Propuesta (CAPEX)", "Valor": f"{m}{fin_res['capex_total']:,.0f}"},
@@ -245,6 +264,12 @@ def generar_excel_calidad_energia(
             fin_res["df_flujo"].drop(columns=["anio_num"], errors="ignore").to_excel(
                 writer, sheet_name="Analisis_Financiero_ROI", index=False, startrow=len(df_fin_kpi) + 3
             )
+            comp_hib_ex = fin_res.get("comparativa_hibrida")
+            if comp_hib_ex and isinstance(comp_hib_ex.get("df_escenarios"), pd.DataFrame):
+                start_hib = len(df_fin_kpi) + len(fin_res["df_flujo"]) + 6
+                comp_hib_ex["df_escenarios"].to_excel(
+                    writer, sheet_name="Analisis_Financiero_ROI", index=False, startrow=start_hib
+                )
         if sim_res is not None:
             sim_res["df_comparativa"].to_excel(writer, sheet_name="Simulacion_Post_Mejoras", index=False, startrow=0)
             df_mej_act = pd.DataFrame([
@@ -582,16 +607,18 @@ def _dibujar_oscilografia_pdf(pdf: _PQReportPDF, x0: float, y0: float, w: float,
 
 
 def _dibujar_espectro_pdf(pdf: _PQReportPDF, x0: float, y0: float, w: float, h: float, df_espectro: pd.DataFrame):
-    """Dibuja el espectro armónico vectorial H3-H25 con barras coloreadas y línea límite IEEE 519."""
+    """Dibuja el espectro armónico vectorial H2-H25 (% I_L — TDD) con barras coloreadas y límite IEEE 519-2022."""
     pdf.rect(x0, y0, w, h, fill="#f8fafc", stroke="#cbd5e1", lw=0.6)
     px0, px1 = x0 + 36.0, x0 + w - 14.0
     py0, py1 = y0 + 22.0, y0 + h - 26.0
-    vals = df_espectro["I_P95_Total (%)"].tolist()
+    col_val = "I_P95_TDD (%)" if "I_P95_TDD (%)" in df_espectro.columns else "I_P95_Total (%)"
+    vals = df_espectro[col_val].tolist()
     lims = df_espectro["Limite_IEEE519_I (%)"].tolist()
     ords = df_espectro["Orden"].tolist()
+    ests = df_espectro["Estado_I"].tolist() if "Estado_I" in df_espectro.columns else [""] * len(vals)
+    pares = df_espectro["Es_Par"].tolist() if "Es_Par" in df_espectro.columns else [False] * len(vals)
     ymax = max([10.0] + vals + lims) * 1.22
 
-    # Grid Y
     for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
         gy = py1 - frac * (py1 - py0)
         pdf.line(px0, gy, px1, gy, "#e2e8f0", 0.5)
@@ -601,19 +628,28 @@ def _dibujar_espectro_pdf(pdf: _PQReportPDF, x0: float, y0: float, w: float, h: 
     slot = (px1 - px0) / max(n_b, 1)
     bw = slot * 0.58
     lim_pts = []
-    for i, (ord_s, v, l) in enumerate(zip(ords, vals, lims)):
+    for i, (ord_s, v, l, est_s, ep) in enumerate(zip(ords, vals, lims, ests, pares)):
         bx = px0 + i * slot + (slot - bw) / 2.0
         bh = (v / ymax) * (py1 - py0)
-        col = "#ef4444" if v > l else ("#f59e0b" if v > l * 0.75 else "#0284c7")
+        if v > l or "Crítico" in str(est_s):
+            col = "#ef4444"
+        elif ep and "Asimetría" in str(est_s):
+            col = "#9333ea"
+        elif v > l * 0.75 or "Alerta" in str(est_s):
+            col = "#f59e0b"
+        elif ep:
+            col = "#6366f1"
+        else:
+            col = "#0284c7"
         pdf.rect(bx, py1 - bh, bw, bh, fill=col)
-        pdf.text(bx + 1, py1 - bh - 3.5, f"{v:.1f}", size=6.6, bold=True, color="#0b2239")
-        pdf.text(bx + 3, py1 + 10, ord_s, size=7.2, bold=True, color="#334155")
+        pdf.text(bx, py1 - bh - 3.5, f"{v:.1f}", size=6.1, bold=True, color="#0b2239")
+        pdf.text(bx + 1, py1 + 10, ord_s, size=6.8, bold=True, color="#334155")
         ly = py1 - (l / ymax) * (py1 - py0)
         lim_pts.append((px0 + i * slot, ly))
         lim_pts.append((px0 + (i + 1) * slot, ly))
 
     pdf.polyline(lim_pts, color="#0b2239", lw=1.4, dash="4 2")
-    pdf.text(px0, y0 + 13, "Espectro Armonico de Corriente P95 (%) vs. Limite IEEE 519 (linea punteada)", size=8.0, bold=True, color="#0b2239")
+    pdf.text(px0, y0 + 13, "Espectro Armonico de Corriente P95 (% IL - TDD, H2-H25) vs. Limite IEEE 519-2022", size=7.8, bold=True, color="#0b2239")
 
 
 def _dibujar_curva_itic_pdf(pdf: _PQReportPDF, x0: float, y0: float, w: float, h: float, df_eventos: pd.DataFrame):
@@ -822,7 +858,8 @@ def generar_pdf_calidad_energia(
         pdf.rect(36, y, 523, 54, fill="#f0f9ff", stroke="#0284c7", lw=0.7)
         pdf.text(46, y + 15, "RESUMEN DE POTENCIAS (P, Q, D, S) Y COMPENSACION SUGERIDA", size=8.6, bold=True, color="#0b2239")
         pdf.text(46, y + 30, f"Promedio: P = {pdet['p_prom']:.1f} kW  |  Q = {pdet['q_prom']:.1f} kVAR  |  Distorsion D = {pdet['d_prom']:.1f} kVAD  |  Aparente S = {pdet['s_prom']:.1f} kVA  (Factor Carga: {pdet['factor_carga_pct']:.0f}%)", size=7.8, color="#1e293b")
-        pdf.text(46, y + 44, f"Compensacion recomendada: {res_pq['kvar_comercial']} kVAR (FP obj. {res_pq['fp_objetivo']})  |  Capacidad liberada: ~{pdet['kva_liberados']:.1f} kVA  |  APF sugerido: {res_pq.get('amp_apf_sugerido', 0)} A", size=7.8, bold=True, color="#0369a1")
+        ahf_h = res_pq.get("amp_apf_hibrido_sugerido", res_pq.get("amp_apf_sugerido", 0))
+        pdf.text(46, y + 44, f"Compensacion: {res_pq['kvar_comercial']} kVAR  |  TDD P95: {rg.get('tdd_p95', 0):.1f}% (I_L={res_pq.get('i_l_demanda', 0):.0f}A)  |  APF Completo: {res_pq.get('amp_apf_sugerido', 0)} A / Hibrido: {ahf_h} A", size=7.5, bold=True, color="#0369a1")
 
     # =========================================================================
     # PÁGINA 2: GRÁFICAS INCRUSTADAS — OSCILOGRAFÍA FOURIER Y ESPECTRO IEEE 519
@@ -844,21 +881,23 @@ def generar_pdf_calidad_energia(
     else:
         y += 14
 
-    pdf.text(36, y, "4. ESPECTRO ARMONICO DE CORRIENTE (H3-H25) VS. LIMITE IEEE 519-2022", size=10.2, bold=True, color="#0b2239")
+    pdf.text(36, y, "4. ESPECTRO ARMONICO DE CORRIENTE (H2-H25 EN % IL) VS. LIMITE IEEE 519-2022", size=10.0, bold=True, color="#0b2239")
     y += 10
-    _dibujar_espectro_pdf(pdf, 36, y, 523, 215, res_pq["df_espectro"])
-    y += 228
+    _dibujar_espectro_pdf(pdf, 36, y, 523, 200, res_pq["df_espectro"])
+    y += 210
 
-    # Nota técnica sobre familias armónicas
-    expl = res_pq.get("explicaciones") or {}
-    fams = expl.get("armonicos_familias") or []
-    if fams:
-        pdf.rect(36, y, 523, 98, fill="#f8fafc", stroke="#cbd5e1", lw=0.6)
-        pdf.text(44, y + 13, "INTERPRETACION RAPIDA DE FAMILIAS ARMONICAS:", size=8.2, bold=True, color="#0b2239")
-        fy = y + 26
-        for fm in fams:
-            fy = pdf.text_wrapped(44, fy, f"- {fm['familia']} ({fm['medido']}): {fm['solucion']}", max_chars=96, size=7.6, line_h=10.2, color="#334155")
-            fy += 2
+    ares_pdf = res_pq.get("analisis_resonancia") or {}
+    apar_pdf = res_pq.get("analisis_pares") or {}
+    if ares_pdf or apar_pdf:
+        pdf.rect(36, y, 523, 128, fill="#f8fafc", stroke="#cbd5e1", lw=0.6)
+        pdf.text(44, y + 13, "RESONANCIA PARALELA DE CAPACITORES (h_r) Y ASIMETRIA DE RECTIFICADORES (H2, H4, H6)", size=8.0, bold=True, color="#0b2239")
+        ry = y + 25
+        if ares_pdf:
+            ry = pdf.text_wrapped(44, ry, f"Resonancia: {ares_pdf.get('estado_global', '')} | {ares_pdf.get('resumen_texto', '')}", max_chars=100, size=7.4, line_h=9.8, bold=True, color="#1e293b")
+            ry = pdf.text_wrapped(44, ry + 1, f"Mitigacion anti-resonancia: {ares_pdf.get('solucion_texto', '')}", max_chars=100, size=7.3, line_h=9.6, color="#0369a1")
+        if apar_pdf:
+            ry = pdf.text_wrapped(44, ry + 3, f"Armonicos Pares (H2/H4/H6): [{apar_pdf.get('severidad', '')}] {apar_pdf.get('hallazgo', '')}", max_chars=100, size=7.4, line_h=9.8, bold=True, color="#7c2d12" if apar_pdf.get("severidad") in ("ALERTA", "CRÍTICO") else "#1e293b")
+            ry = pdf.text_wrapped(44, ry + 1, f"Accion predictiva: {apar_pdf.get('solucion', '')}", max_chars=100, size=7.3, line_h=9.6, color="#334155")
 
     # =========================================================================
     # PÁGINA 3: CURVA ITIC / CBEMA Y MAPA DE CALOR 7x24 (CARGA FANTASMA)
@@ -975,11 +1014,12 @@ def generar_pdf_calidad_energia(
     # PÁGINA 6: EVALUACIÓN FINANCIERA (CAPEX, PAYBACK, VAN, TIR, CO2) + FIRMA
     # =========================================================================
     if fin_res is not None:
-        m = fin_res.get("moneda", "$")
+        m_raw = fin_res.get("moneda", "RD$")
+        m = f"{m_raw} " if len(str(m_raw)) > 1 else m_raw
         pdf.new_page()
         pdf.draw_header(
             "EVALUACION FINANCIERA Y SOSTENIBILIDAD (ROI / CO2)",
-            f"Cliente: {meta_estudio.get('cliente', 'Planta')}  |  Horizonte: {fin_res['horizonte']} anos  |  WACC: {fin_res['wacc_pct']}%",
+            f"Cliente: {meta_estudio.get('cliente', 'Planta')}  |  Perfil: {fin_res.get('perfil_economico', 'RD')}  |  WACC: {fin_res['wacc_pct']}%",
             badge_right=f"PAYBACK: {fin_res['payback_meses']:.0f}M" if fin_res.get("payback_meses") else "ROI"
         )
         y = 90
@@ -1056,7 +1096,50 @@ def generar_pdf_calidad_energia(
                 cx += wc
             y += 16.5
 
-        y += 24
+        comp_hib_pdf = fin_res.get("comparativa_hibrida")
+        if comp_hib_pdf and comp_hib_pdf.get("escenarios"):
+            y += 14
+            if y > 610:
+                pdf.new_page()
+                pdf.draw_header(
+                    "COMPARATIVA ECONOMICA DE MITIGACION ARMONICA",
+                    f"Cliente: {meta_estudio.get('cliente', 'Planta')}  |  Solo AHF vs. Estrategia Hibrida vs. Pasivo",
+                    badge_right=f"AHORRO: {comp_hib_pdf['ahorro_capex_hibrido_pct']:.0f}%",
+                    logo_info=logo_info,
+                )
+                y = 92
+            pdf.text(36, y, "COMPARATIVA ECONOMICA: SOLO AHF VS. ESTRATEGIA HIBRIDA (REACTANCIAS + AHF REDUCIDO) VS. PASIVO", size=8.5, bold=True, color="#0b2239")
+            y += 10
+            cols_hb = [120, 42, 86, 86, 56, 52, 81]
+            hdr_hb = ["Escenario", "AHF", f"CAPEX ({m_raw})", f"VAN ({m_raw})", "Payback", "TDD Res", "IEEE 519-2022"]
+            pdf.rect(36, y, sum(cols_hb), 17, fill="#0b2239")
+            cx = 36
+            for ht, wc in zip(hdr_hb, cols_hb):
+                pdf.text(cx + 3, y + 11.5, ht, size=7.0, bold=True, color="#ffffff")
+                cx += wc
+            y += 17
+            for h_idx, he in enumerate(comp_hib_pdf["escenarios"]):
+                bg_h = "#ecfdf5" if he["clave"] == "hibrido" else ("#f8fafc" if h_idx % 2 == 1 else "#ffffff")
+                pdf.rect(36, y, sum(cols_hb), 16.5, fill=bg_h, stroke="#e2e8f0", lw=0.4)
+                pb_h = f"{he['Payback (meses)']:.1f} m" if he.get("Payback (meses)") else "N/A"
+                vals_hb = [
+                    he["Escenario"],
+                    f"{he['AHF (A)']} A",
+                    f"{m}{he['CAPEX Total']:,.0f}",
+                    f"{m}{he['VAN']:,.0f}",
+                    pb_h,
+                    f"{he['TDD Residual (%)']:.1f}%",
+                    "CUMPLE" if he["cumple_bool"] else "NO CUMPLE",
+                ]
+                cx = 36
+                for ci, (vt, wc) in enumerate(zip(vals_hb, cols_hb)):
+                    c_t = "#047857" if (ci == 6 and he["cumple_bool"]) else ("#dc2626" if ci == 6 else "#0f172a")
+                    pdf.text(cx + 3, y + 11.0, vt, size=6.9, bold=(ci in (0, 2, 6) or he["clave"] == "hibrido"), color=c_t, max_chars=24)
+                    cx += wc
+                y += 16.5
+            y = pdf.text_wrapped(36, y + 10, comp_hib_pdf["recomendacion_texto"].replace("**", ""), max_chars=104, size=7.4, line_h=9.8, color="#334155")
+
+        y += 18
     else:
         y += 28
 

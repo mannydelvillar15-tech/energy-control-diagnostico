@@ -313,9 +313,15 @@ def evaluar_equipo(equipo: dict, med: dict) -> dict:
             penalizaciones += 10
             hallazgos.append(f"PRECAUCIÓN NEUTRO: Corriente en neutro ({i_neutro:.1f} A) por encima del 25% nominal.")
 
-        if thd_v > 5.0:
-            penalizaciones += 15
-            hallazgos.append(f"ALERTA CALIDAD TENSIÓN (IEEE 519): THD_V = {thd_v:.1f}% (>5.0%). Riesgo de sobrecalentamiento en núcleo magnético.")
+        lim_v_oficial = 8.0 if v_nom <= 1000.0 else 5.0
+        lim_v_alerta = 5.0 if v_nom <= 1000.0 else 4.0
+        if thd_v > lim_v_oficial:
+            penalizaciones += 22
+            hallazgos.append(f"CRÍTICO CALIDAD TENSIÓN (IEEE 519-2022): THD_V = {thd_v:.1f}% (límite ≤ {lim_v_oficial:.1f}%). Alto riesgo de sobrecalentamiento en núcleo y devanados.")
+            acciones_puntuales.append("Mitigar armónicos en origen (reactancias AC / Filtro Activo APF) y aplicar derrateo IEEE C57.110.")
+        elif thd_v > lim_v_alerta:
+            penalizaciones += 10
+            hallazgos.append(f"ALERTA PREVENTIVA TENSIÓN (IEEE 519-2022): THD_V = {thd_v:.1f}% (cumple oficial ≤ {lim_v_oficial:.1f}%, pero supera banda preventiva ≤ {lim_v_alerta:.1f}% para equipos sensibles).")
 
         if ttr_desv > 0.5:
             penalizaciones += 35
